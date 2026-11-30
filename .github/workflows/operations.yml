@@ -59,6 +59,7 @@ jobs:
       - name: Run the selected operation
         shell: bash
         env:
+          PATH: /usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
           DOCKER_CONFIG: ${{ runner.temp }}/stockai-ops-docker-config-${{ github.run_id }}
         run: |
           set -Eeuo pipefail
