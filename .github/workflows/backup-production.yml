@@ -18,13 +18,14 @@ jobs:
     timeout-minutes: 45
     env:
       STOCKAI_ENV_FILE: /Users/gaurav/Developer/SourcePoint_StockAi/.env.production
-      DOCKER_CONFIG: ${{ runner.temp }}/stockai-backup-docker-config-${{ github.run_id }}
     steps:
       - name: Check out backup scripts
         uses: actions/checkout@v4
 
       - name: Prepare isolated Docker configuration
         shell: bash
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/stockai-backup-docker-config-${{ github.run_id }}
         run: |
           set -Eeuo pipefail
           mkdir -p "$DOCKER_CONFIG/cli-plugins"
@@ -37,6 +38,8 @@ jobs:
 
       - name: Verify current data and write protected backup
         shell: bash
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/stockai-backup-docker-config-${{ github.run_id }}
         run: |
           set -Eeuo pipefail
           ./scripts/assert_existing_production_stack.sh
@@ -47,4 +50,6 @@ jobs:
       - name: Remove temporary Docker configuration
         if: always()
         shell: bash
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/stockai-backup-docker-config-${{ github.run_id }}
         run: rm -rf "$DOCKER_CONFIG"

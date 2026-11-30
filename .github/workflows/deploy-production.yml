@@ -24,15 +24,14 @@ jobs:
     env:
       IMAGE_TAG: ${{ inputs.image_tag }}
       STOCKAI_ENV_FILE: /Users/gaurav/Developer/SourcePoint_StockAi/.env.production
-      STOCKAI_COUNTS_BEFORE: ${{ runner.temp }}/stockai-row-counts-${{ github.run_id }}.before
-      STOCKAI_COUNTS_AFTER: ${{ runner.temp }}/stockai-row-counts-${{ github.run_id }}.after
-      DOCKER_CONFIG: ${{ runner.temp }}/stockai-docker-config-${{ github.run_id }}
     steps:
       - name: Check out deployment scripts
         uses: actions/checkout@v4
 
       - name: Prepare isolated Docker configuration
         shell: bash
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/stockai-docker-config-${{ github.run_id }}
         run: |
           set -Eeuo pipefail
           mkdir -p "$DOCKER_CONFIG/cli-plugins"
@@ -48,6 +47,9 @@ jobs:
 
       - name: Guard existing production services and record data baseline
         shell: bash
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/stockai-docker-config-${{ github.run_id }}
+          STOCKAI_COUNTS_BEFORE: ${{ runner.temp }}/stockai-row-counts-${{ github.run_id }}.before
         run: |
           set -Eeuo pipefail
           if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
@@ -68,14 +70,21 @@ jobs:
         shell: bash
         env:
           IMAGE_TAG: ${{ inputs.image_tag }}
+          DOCKER_CONFIG: ${{ runner.temp }}/stockai-docker-config-${{ github.run_id }}
         run: python3 -u scripts/stage_production_images.py
 
       - name: Create and verify encrypted pre-deployment backup
         shell: bash
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/stockai-docker-config-${{ github.run_id }}
         run: ./scripts/create_protected_backup.sh
 
       - name: Deploy app image, verify health and preserve data
         shell: bash
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/stockai-docker-config-${{ github.run_id }}
+          STOCKAI_COUNTS_BEFORE: ${{ runner.temp }}/stockai-row-counts-${{ github.run_id }}.before
+          STOCKAI_COUNTS_AFTER: ${{ runner.temp }}/stockai-row-counts-${{ github.run_id }}.after
         run: |
           set -Eeuo pipefail
           export STOCKAI_IMAGE="ghcr.io/angrygabbar/sourcepoint-stockai:${IMAGE_TAG}"
@@ -144,4 +153,6 @@ jobs:
       - name: Remove temporary Docker configuration
         if: always()
         shell: bash
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/stockai-docker-config-${{ github.run_id }}
         run: rm -rf "$DOCKER_CONFIG"
