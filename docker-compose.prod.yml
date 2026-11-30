@@ -1,0 +1,65 @@
+services:
+  stockai-db:
+    image: postgres:18
+    container_name: sourcepoint_stockai_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${STOCK_AI_DB_NAME:-stock_market}
+      POSTGRES_USER: ${STOCK_AI_DB_USER:-admin}
+      POSTGRES_PASSWORD: ${STOCK_AI_DB_PASS:?Set STOCK_AI_DB_PASS}
+    volumes:
+      - stockai_db_data:/var/lib/postgresql
+    networks:
+      sourcepoint:
+        aliases:
+          - stockai-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+
+  stockai:
+    image: ${STOCKAI_IMAGE:?Set STOCKAI_IMAGE to a published StockAI image}
+    container_name: sourcepoint_stockai
+    restart: unless-stopped
+    environment:
+      DB_HOST: stockai-db
+      DB_PORT: 5432
+      DB_NAME: ${STOCK_AI_DB_NAME:-stock_market}
+      DB_USER: ${STOCK_AI_DB_USER:-admin}
+      DB_PASS: ${STOCK_AI_DB_PASS:?Set STOCK_AI_DB_PASS}
+      SECRET_KEY: ${STOCK_AI_SSO_SECRET:?Set STOCK_AI_SSO_SECRET}
+      SOURCEPOINT_SSO_SECRET: ${STOCK_AI_SSO_SECRET:?Set STOCK_AI_SSO_SECRET}
+      SOURCEPOINT_SSO_REQUIRED: "true"
+      DEBUG_MODE: "false"
+      RESEARCH_REFRESH_LIMIT: ${RESEARCH_REFRESH_LIMIT:-100}
+    volumes:
+      - stockai_model_data:/app/models
+    networks:
+      sourcepoint:
+        aliases:
+          - stockai
+    depends_on:
+      stockai-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+volumes:
+  stockai_db_data:
+    external: true
+    name: source-point_stockai_db_data
+  stockai_model_data:
+    external: true
+    name: source-point_stockai_model_data
+
+networks:
+  sourcepoint:
+    external: true
+    name: source-point_default

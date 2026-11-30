@@ -1,0 +1,147 @@
+name: Deploy StockAI to production
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Published image tag, such as sha-<commit>
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sourcepoint-stockai-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Back up and deploy StockAI on the Mac mini
+    runs-on: [self-hosted, stock-ai-deploy]
+    environment: production
+    timeout-minutes: 60
+    env:
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      STOCKAI_ENV_FILE: /Users/gaurav/Developer/SourcePoint_StockAi/.env.production
+      STOCKAI_COUNTS_BEFORE: ${{ runner.temp }}/stockai-row-counts-${{ github.run_id }}.before
+      STOCKAI_COUNTS_AFTER: ${{ runner.temp }}/stockai-row-counts-${{ github.run_id }}.after
+      DOCKER_CONFIG: ${{ runner.temp }}/stockai-docker-config-${{ github.run_id }}
+    steps:
+      - name: Check out deployment scripts
+        uses: actions/checkout@v4
+
+      - name: Prepare isolated Docker configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$DOCKER_CONFIG/cli-plugins"
+          chmod 700 "$DOCKER_CONFIG"
+          compose_plugin="$HOME/.docker/cli-plugins/docker-compose"
+          if [[ ! -x "$compose_plugin" ]]; then
+            echo "Docker Compose plugin is unavailable on the Mac mini." >&2
+            exit 1
+          fi
+          ln -s "$compose_plugin" "$DOCKER_CONFIG/cli-plugins/docker-compose"
+          printf '{}\n' > "$DOCKER_CONFIG/config.json"
+          chmod 600 "$DOCKER_CONFIG/config.json"
+
+      - name: Guard existing production services and record data baseline
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ ! "$IMAGE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
+            echo "Invalid image tag." >&2
+            exit 2
+          fi
+          ./scripts/assert_existing_production_stack.sh
+          export STOCKAI_IMAGE="ghcr.io/angrygabbar/sourcepoint-stockai:${IMAGE_TAG}"
+          compose=(docker compose --project-name source-point --env-file "$STOCKAI_ENV_FILE" -f "$GITHUB_WORKSPACE/docker-compose.prod.yml")
+          "${compose[@]}" config --quiet
+          ./scripts/production_row_counts.sh > "$STOCKAI_COUNTS_BEFORE"
+          DB_CONTAINER_ID="$(docker inspect -f '{{.Id}}' sourcepoint_stockai_db)"
+          printf 'DB_CONTAINER_ID=%s\n' "$DB_CONTAINER_ID" >> "$GITHUB_ENV"
+          printf 'Old image: %s\n' "$(docker inspect -f '{{.Config.Image}}' sourcepoint_stockai)"
+          printf 'Captured baseline row counts for %s public tables.\n' "$(wc -l < "$STOCKAI_COUNTS_BEFORE" | tr -d ' ')"
+
+      - name: Stage published image from GHCR
+        shell: bash
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: python3 -u scripts/stage_production_images.py
+
+      - name: Create and verify encrypted pre-deployment backup
+        shell: bash
+        run: ./scripts/create_protected_backup.sh
+
+      - name: Deploy app image, verify health and preserve data
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export STOCKAI_IMAGE="ghcr.io/angrygabbar/sourcepoint-stockai:${IMAGE_TAG}"
+          compose=(docker compose --project-name source-point --env-file "$STOCKAI_ENV_FILE" -f "$GITHUB_WORKSPACE/docker-compose.prod.yml")
+          old_image="$(docker inspect -f '{{.Config.Image}}' sourcepoint_stockai)"
+          deployment_started=0
+          deployment_succeeded=0
+
+          rollback() {
+            exit_code=$?
+            trap - EXIT
+            if [[ "$deployment_started" == 1 && "$deployment_succeeded" != 1 ]]; then
+              echo "Deployment did not complete; restoring the previous StockAI image." >&2
+              export STOCKAI_IMAGE="$old_image"
+              if ! "${compose[@]}" up --pull never -d --no-build --no-deps stockai; then
+                echo "Automatic application rollback failed; the encrypted pre-deployment backup is available." >&2
+              fi
+            fi
+            exit "$exit_code"
+          }
+          trap rollback EXIT
+
+          deployment_started=1
+          docker stop sourcepoint_stockai >/dev/null
+          "${compose[@]}" up --pull never -d --no-build --no-deps stockai
+
+          ready=0
+          for attempt in $(seq 1 48); do
+            state="$(docker inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}unconfigured{{end}}' sourcepoint_stockai)"
+            if [[ "$state" == "running|healthy" ]]; then
+              ready=1
+              break
+            fi
+            sleep 5
+          done
+          if [[ "$ready" != 1 ]]; then
+            echo "StockAI did not pass its production health check." >&2
+            exit 1
+          fi
+
+          docker exec sourcepoint_app python -c \
+            'import urllib.request; response=urllib.request.urlopen("http://stockai:5001/health", timeout=10); assert response.status == 200; print("SourcePoint gateway can reach StockAI.")'
+          test "$(docker inspect -f '{{.Id}}' sourcepoint_stockai_db)" = "$DB_CONTAINER_ID"
+          ./scripts/assert_existing_production_stack.sh
+          ./scripts/production_row_counts.sh > "$STOCKAI_COUNTS_AFTER"
+          python3 scripts/assert_data_preserved.py "$STOCKAI_COUNTS_BEFORE" "$STOCKAI_COUNTS_AFTER"
+          python3 - "$STOCKAI_ENV_FILE" "$STOCKAI_IMAGE" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          image = sys.argv[2]
+          lines = path.read_text().splitlines()
+          lines = [line for line in lines if not line.startswith("STOCKAI_IMAGE=")]
+          lines.append(f"STOCKAI_IMAGE={image}")
+          temporary = path.with_suffix(path.suffix + ".tmp")
+          temporary.write_text("\n".join(lines) + "\n")
+          os.chmod(temporary, 0o600)
+          temporary.replace(path)
+          PY
+          printf 'StockAI deployment is healthy on image tag %s.\n' "$IMAGE_TAG"
+          deployment_succeeded=1
+          trap - EXIT
+
+      - name: Remove temporary Docker configuration
+        if: always()
+        shell: bash
+        run: rm -rf "$DOCKER_CONFIG"

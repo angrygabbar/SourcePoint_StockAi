@@ -1,0 +1,108 @@
+name: StockAI production operations
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Select StockAI app, database, or both
+        required: true
+        type: choice
+        options:
+          - stockai
+          - stockai-db
+          - all
+      action:
+        description: Select an operation
+        required: true
+        type: choice
+        options:
+          - status
+          - start
+          - stop
+          - restart
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sourcepoint-stockai-production
+  cancel-in-progress: false
+
+jobs:
+  operate:
+    name: Operate the selected StockAI service
+    runs-on: [self-hosted, stock-ai-deploy]
+    environment: production
+    timeout-minutes: 20
+    env:
+      COMPONENT: ${{ inputs.component }}
+      SERVICE_ACTION: ${{ inputs.action }}
+      STOCKAI_ENV_FILE: /Users/gaurav/Developer/SourcePoint_StockAi/.env.production
+      DOCKER_CONFIG: ${{ runner.temp }}/stockai-ops-docker-config-${{ github.run_id }}
+    steps:
+      - name: Check out operations configuration
+        uses: actions/checkout@v4
+
+      - name: Prepare isolated Docker configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$DOCKER_CONFIG/cli-plugins"
+          chmod 700 "$DOCKER_CONFIG"
+          compose_plugin="$HOME/.docker/cli-plugins/docker-compose"
+          test -x "$compose_plugin"
+          ln -s "$compose_plugin" "$DOCKER_CONFIG/cli-plugins/docker-compose"
+          printf '{}\n' > "$DOCKER_CONFIG/config.json"
+          chmod 600 "$DOCKER_CONFIG/config.json"
+
+      - name: Run the selected operation
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ ! -r "$STOCKAI_ENV_FILE" ]]; then
+            echo "StockAI production configuration is unavailable." >&2
+            exit 2
+          fi
+          compose=(docker compose --project-name source-point --env-file "$STOCKAI_ENV_FILE" -f "$GITHUB_WORKSPACE/docker-compose.prod.yml")
+          case "$COMPONENT" in
+            stockai) services=(stockai) ;;
+            stockai-db) services=(stockai-db) ;;
+            all) services=(stockai-db stockai) ;;
+            *) echo "Unsupported component." >&2; exit 2 ;;
+          esac
+          case "$SERVICE_ACTION" in
+            status)
+              "${compose[@]}" ps "${services[@]}"
+              ;;
+            start|stop|restart)
+              if [[ "$SERVICE_ACTION" == stop && "$COMPONENT" == all ]]; then
+                "${compose[@]}" stop stockai stockai-db
+              else
+                "${compose[@]}" "$SERVICE_ACTION" "${services[@]}"
+              fi
+              if [[ "$SERVICE_ACTION" != stop ]]; then
+                for service in "${services[@]}"; do
+                  container="sourcepoint_stockai"
+                  [[ "$service" == stockai-db ]] && container="sourcepoint_stockai_db"
+                  for attempt in $(seq 1 36); do
+                    state="$(docker inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}unconfigured{{end}}' "$container")"
+                    if [[ "$state" == "running|healthy" ]]; then
+                      echo "$service: $state"
+                      break
+                    fi
+                    if (( attempt == 36 )); then
+                      echo "$service did not become healthy (state: $state)." >&2
+                      exit 1
+                    fi
+                    sleep 5
+                  done
+                done
+              fi
+              ;;
+            *) echo "Unsupported operation." >&2; exit 2 ;;
+          esac
+
+      - name: Remove temporary Docker configuration
+        if: always()
+        shell: bash
+        run: rm -rf "$DOCKER_CONFIG"

@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+*.log
+.venv/
+venv/
+env/
+models/
+db-dump/*
+!db-dump/.gitkeep
+.docker-wheelhouse/*
+!.docker-wheelhouse/.gitkeep
+*.dump
+*.sql
+*.sql.gz
