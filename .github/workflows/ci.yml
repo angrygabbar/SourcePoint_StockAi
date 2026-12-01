@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  NEW_RELIC_APM_ENV_FILE: /dev/null
+
 jobs:
   build:
     name: Validate production Compose and build image
