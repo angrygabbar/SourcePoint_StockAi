@@ -12,3 +12,4 @@ apscheduler
 joblib
 requests
 chart_studio
+newrelic==14.3.0
