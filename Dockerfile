@@ -38,4 +38,4 @@ USER app
 
 EXPOSE 5001
 
-CMD ["sh", "-c", "python db_manager.py && exec python app.py"]
+CMD ["sh", "-c", "python db_manager.py && exec newrelic-admin run-program python app.py"]

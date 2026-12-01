@@ -23,6 +23,8 @@ services:
   stockai:
     image: ${STOCKAI_IMAGE:?Set STOCKAI_IMAGE to a published StockAI image}
     container_name: sourcepoint_stockai
+    env_file:
+      - ${NEW_RELIC_APM_ENV_FILE:?Set NEW_RELIC_APM_ENV_FILE to the protected New Relic app environment file}
     restart: unless-stopped
     environment:
       DB_HOST: stockai-db
@@ -35,6 +37,11 @@ services:
       SOURCEPOINT_SSO_REQUIRED: "true"
       DEBUG_MODE: "false"
       RESEARCH_REFRESH_LIMIT: ${RESEARCH_REFRESH_LIMIT:-100}
+      NEW_RELIC_APP_NAME: Stock-AI
+      NEW_RELIC_LOG: stdout
+      NEW_RELIC_LOG_LEVEL: warning
+      NEW_RELIC_DISTRIBUTED_TRACING_ENABLED: "true"
+      NEW_RELIC_APPLICATION_LOGGING_FORWARDING_ENABLED: "false"
     volumes:
       - stockai_model_data:/app/models
     networks:

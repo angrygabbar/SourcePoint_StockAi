@@ -24,6 +24,7 @@ jobs:
     env:
       IMAGE_TAG: ${{ inputs.image_tag }}
       STOCKAI_ENV_FILE: /Users/gaurav/Developer/SourcePoint_StockAi/.env.production
+      NEW_RELIC_APM_ENV_FILE: /Users/gaurav/.config/newrelic/apm.env
     steps:
       - name: Check out deployment scripts
         uses: actions/checkout@v4
@@ -58,6 +59,7 @@ jobs:
             exit 2
           fi
           ./scripts/assert_existing_production_stack.sh
+          if [[ ! -r "$NEW_RELIC_APM_ENV_FILE" ]]; then echo "New Relic app environment file is unavailable." >&2; exit 2; fi
           export STOCKAI_IMAGE="ghcr.io/angrygabbar/sourcepoint-stockai:${IMAGE_TAG}"
           compose=(docker compose --project-name source-point --env-file "$STOCKAI_ENV_FILE" -f "$GITHUB_WORKSPACE/docker-compose.prod.yml")
           "${compose[@]}" config --quiet
