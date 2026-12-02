@@ -1,0 +1,27 @@
+name: Restore the durable StockAI database manifest
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sourcepoint-stockai-production
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, stock-ai-deploy]
+    environment: production
+    timeout-minutes: 12
+    env:
+      PATH: /opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify the backup and move the database service to a persistent Compose path
+        shell: bash
+        run: bash scripts/reconcile_database_manifest.sh
