@@ -11,7 +11,7 @@ container=sourcepoint_stockai_db
 bash scripts/assert_existing_production_stack.sh
 test -n "$(find "$backup_root" -type f -name database.dump.enc -size +0 -mmin -240 -print | sed -n '1p')"
 mkdir -p "$root/production"
-install -m 600 docker-compose.prod.yml "$manifest"
+install -m 600 docker-compose.database.yml "$manifest"
 compose=(docker compose --project-name source-point --env-file "$STOCKAI_ENV_FILE" -f "$manifest")
 "${compose[@]}" config --quiet
 "${compose[@]}" config --format json | python3 -c '

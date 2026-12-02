@@ -1,0 +1,31 @@
+services:
+  stockai-db:
+    image: postgres:18
+    container_name: sourcepoint_stockai_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${STOCK_AI_DB_NAME:-stock_market}
+      POSTGRES_USER: ${STOCK_AI_DB_USER:-admin}
+      POSTGRES_PASSWORD: ${STOCK_AI_DB_PASS:?Set STOCK_AI_DB_PASS}
+    volumes:
+      - stockai_db_data:/var/lib/postgresql
+    networks:
+      sourcepoint:
+        aliases:
+          - stockai-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+
+volumes:
+  stockai_db_data:
+    external: true
+    name: source-point_stockai_db_data
+
+networks:
+  sourcepoint:
+    external: true
+    name: source-point_default
