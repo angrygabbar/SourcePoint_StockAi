@@ -1,0 +1,48 @@
+name: SourcePoint Console operations
+run-name: SourcePoint operation ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Workload to operate
+        required: true
+        type: choice
+        options: [stock]
+      action:
+        description: Lifecycle operation
+        required: true
+        type: choice
+        options: [start, stop, restart, verify]
+      request_id:
+        description: SourcePoint Console request ID
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: sourcepoint-stockai-production
+  cancel-in-progress: false
+
+jobs:
+  operate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, stock-ai-deploy]
+    environment: production
+    timeout-minutes: 35
+    steps:
+      - name: Apply and verify the requested operation
+        shell: bash
+        env:
+          OPS_TARGET: ${{ inputs.target }}
+          OPS_ACTION: ${{ inputs.action }}
+          OPS_REQUEST: ${{ inputs.request_id }}
+        run: |
+          set -euo pipefail
+          run_path="$HOME/.config/sourcepoint/operations/current/runner.py"
+          if [[ ! -r "$run_path" ]]; then
+            echo "::error::Install the SourcePoint Operations runner from its GitHub workflow first."
+            exit 1
+          fi
+          /usr/bin/python3 "$run_path" "$OPS_TARGET" "$OPS_ACTION" "$OPS_REQUEST"

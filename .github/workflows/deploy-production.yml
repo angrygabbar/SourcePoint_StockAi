@@ -26,6 +26,15 @@ jobs:
       STOCKAI_ENV_FILE: /Users/gaurav/Developer/SourcePoint_StockAi/.env.production
       NEW_RELIC_APM_ENV_FILE: /Users/gaurav/.config/newrelic/apm.env
     steps:
+      - name: Respect planned maintenance
+        shell: bash
+        run: |
+          if [[ -e "$HOME/.config/sourcepoint/operations/maintenance/stock.json" ||
+                -e "$HOME/.config/sourcepoint/operations/maintenance/docker.json" ]]; then
+            echo "::error::Stock AI is in planned maintenance. Start it from the Operations Console before changing this workload."
+            exit 1
+          fi
+
       - name: Check out deployment scripts
         uses: actions/checkout@v4
 

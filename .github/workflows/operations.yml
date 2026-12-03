@@ -39,6 +39,16 @@ jobs:
       SERVICE_ACTION: ${{ inputs.action }}
       STOCKAI_ENV_FILE: /Users/gaurav/Developer/SourcePoint_StockAi/.env.production
     steps:
+      - name: Respect planned maintenance
+        if: inputs.action != 'status'
+        shell: bash
+        run: |
+          if [[ -e "$HOME/.config/sourcepoint/operations/maintenance/stock.json" ||
+                -e "$HOME/.config/sourcepoint/operations/maintenance/docker.json" ]]; then
+            echo "::error::Stock AI is in planned maintenance. Start it from the Operations Console before changing this workload."
+            exit 1
+          fi
+
       - name: Check out operations configuration
         uses: actions/checkout@v4
 
